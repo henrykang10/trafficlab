@@ -1,0 +1,19 @@
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_PASSWORD: ${LAB_PASSWORD:-unused_for_cleanup}
+    volumes:
+      - ./output:/input:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+  hadoop:
+    image: apache/hadoop:3.4.1
+    profiles: ["hadoop"]
+    user: "0:0"
+    volumes:
+      - ./:/lab:ro
+    entrypoint: ["/bin/bash", "/lab/streaming.sh"]
