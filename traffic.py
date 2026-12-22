@@ -4,6 +4,7 @@ import csv
 import json
 import math
 import random
+import re
 import sqlite3
 import threading
 from pathlib import Path
@@ -53,15 +54,11 @@ class Replay(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        try:
-            if not self.path.startswith("/events?offset="):
-                raise ValueError
-            offset = int(self.path.split("=")[1])
-            if offset < 0:
-                raise ValueError
-        except ValueError:
+        request = re.fullmatch(r"/events[?]offset=([0-9]{1,12})", self.path)
+        if request is None:
             self.send_error(400)
             return
+        offset = int(request.group(1))
         data = self.server.rows[offset : offset + 1000]
         nxt = offset + len(data)
         msg = json.dumps(
@@ -94,13 +91,27 @@ def fetch(rows):
             thread.join()
 
 
-def match(x, y):
-    # Exact Euclidean point-to-segment distance for horizontal segments.
-    dist, road = min(
-        (math.hypot(x - max(a, min(x, b)), y - c), name)
-        for name, a, c, b, _, _ in ROADS
+def segment_distance(x, y, x1, y1, x2, y2):
+    """Project onto the road and clamp to its endpoints. Coordinates are in metres."""
+    dx, dy = x2 - x1, y2 - y1
+    squared = dx * dx + dy * dy
+    if not squared:
+        return math.hypot(x - x1, y - y1)
+    t = ((x - x1) * dx + (y - y1) * dy) / squared
+    t = max(0, min(1, t))
+    return math.hypot(x - (x1 + t * dx), y - (y1 + t * dy))
+
+
+def match(x, y, roads=ROADS):
+    """Prefer the lowest road ID when distances tie."""
+    distance, road = min(
+        (
+            (segment_distance(x, y, x1, y1, x2, y2), name)
+            for name, x1, y1, x2, y2, _ in roads
+        ),
+        default=(math.inf, None),
     )
-    return road if dist <= 50 else None
+    return road if distance <= 50 else None
 
 
 def clean(rows):
@@ -110,7 +121,9 @@ def clean(rows):
     for row in rows:
         event, minute, x, y, speed = row
         road = match(x, y)
-        if not 0 <= speed <= 180:
+        if type(minute) is not int or not 0 <= minute < 1440:
+            reason = "invalid_minute"
+        elif not 0 <= speed <= 180:
             reason = "invalid_speed"
         elif road is None:
             reason = "unmatched"
@@ -120,7 +133,7 @@ def clean(rows):
             good.append([event, minute, road, speed])
             seen.add(event)
             continue
-        bad.append(row + [reason])
+        bad.append([*row, reason])
     return good, bad
 
 
@@ -181,7 +194,7 @@ def main():
             assert restored.execute(AGG).fetchall() == stats
             assert restored.execute(
                 "SELECT * FROM events ORDER BY event_id"
-            ).fetchall() == [tuple(r) for r in good]
+            ).fetchall() == sorted(tuple(r) for r in good)
     limits = {r[0]: r[-1] for r in ROADS}
     save("hourly.csv", ["road", "hour_utc", "samples", "total_speed", "slow"], stats)
     save(

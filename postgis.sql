@@ -19,7 +19,7 @@ BEGIN
  INSERT INTO readings(event_id,minute,road,speed)
  SELECT DISTINCT ON (e.event_id) e.event_id,e.minute,nearest.road,e.speed
  FROM (SELECT *,ST_SetSRID(ST_MakePoint(x,y),26918) AS pt FROM raw_events
-       WHERE speed BETWEEN 0 AND 180) e
+       WHERE minute BETWEEN 0 AND 1439 AND speed BETWEEN 0 AND 180) e
  CROSS JOIN LATERAL (
     SELECT r.road FROM roads r WHERE ST_DWithin(r.geom,e.pt,50)
     ORDER BY r.geom <-> e.pt,r.road LIMIT 1

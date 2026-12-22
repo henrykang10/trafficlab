@@ -1,12 +1,28 @@
-import unittest, sqlite3
+import unittest
+import sqlite3
 from contextlib import closing
-from traffic import match, clean, fixture, fetch, AGG, ROADS
+from traffic import match, clean, fixture, fetch, segment_distance, AGG, ROADS
 
 
 class DataTests(unittest.TestCase):
     def test_projected_distance_at_boundary(self):
         self.assertEqual(match(330000, 4310050), "R01")
         self.assertIsNone(match(330000, 4310051))
+
+    def test_diagonal_and_vertical(self):
+        self.assertAlmostEqual(segment_distance(5, 7, 0, 0, 10, 10), 2**0.5)
+        self.assertEqual(segment_distance(3, 5, 0, 10, 0, 0), 3)
+        self.assertEqual(segment_distance(3, 4, 0, 0, 0, 0), 5)
+
+    def test_ties_and_empty_network(self):
+        roads = [("B", 0, 0, 10, 0, 60), ("A", 0, 10, 10, 10, 60)]
+        self.assertEqual(match(5, 5, roads), "A")
+        self.assertIsNone(match(5, 5, []))
+
+    def test_invalid_timestamp_does_not_consume_id(self):
+        good, bad = clean([(1, t, 331000, 4310000, 25) for t in (-1, 1440, 1.5, 1439)])
+        self.assertEqual([row[-1] for row in bad], ["invalid_minute"] * 3)
+        self.assertEqual(good, [[1, 1439, "R01", 25]])
 
     def test_endpoints(self):
         self.assertEqual(match(329970, 4310040), "R01")

@@ -32,7 +32,7 @@ Four sensors per road send one reading per minute. A local endpoint replays the 
 | No road within 50 metres | 20 |
 | Accepted | 34,560 |
 
-The first valid observation for each event ID wins. The rejected rows and their reasons go into `output/rejected.csv`. The road matcher measures distance to the nearest point on each horizontal segment, including the endpoints. Real intersections and curved roads would need a more detailed model.
+The first valid observation for each event ID wins. The rejected rows and their reasons go into `output/rejected.csv`. The road matcher measures distance to the nearest point on each straight segment, including the endpoints. It handles any orientation and breaks distance ties by road ID. Minutes outside the range 0–1439 are rejected before deduplication. Real intersections and curved roads would need a more detailed model.
 
 SQLite groups the accepted readings by road and UTC hour. The pipeline inserts the same batch twice to check for double counting, then restores a backup to memory and compares both the individual readings and hourly totals. See `output/query_plans.txt` for the same one-hour lookup before and after indexing road and minute.
 
