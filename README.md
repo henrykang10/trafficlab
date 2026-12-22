@@ -44,3 +44,28 @@ Run the Python pipeline first. These commands need Docker Compose and the images
 - `bash compare.sh hadoop` runs the AWK mapper and reducer through Hadoop Streaming in local mode. It reads the matched events from disk and uses one reducer.
 
 The sample files in `docs/` come from the Python run. All coordinates and observations are synthetic. The percentages describe sensor readings, not unique vehicles.
+
+## Cross-checking the results
+
+The default synthetic run produced 34,560 matched readings and 144 hourly groups. Two independent checks ran locally, outside Docker.
+
+| Check | What was compared | Result |
+| --- | --- | --- |
+| Hadoop Streaming 3.4.1 | AWK mapper and reducer running under LocalJobRunner with one reducer | All 144 rows matched the SQLite hourly export after removing the header and trailing whitespace. |
+| PostgreSQL 17.12 with PostGIS 3.5 | Spatial match, repeat load, and restore from a database dump | The hourly results matched SQLite. The restored database reproduced all 34,560 matched rows. |
+
+To repeat the streaming check with a local Hadoop installation, set `STREAMING_JAR` to the path of the Hadoop Streaming jar and run the following from the project root after generating the default data.
+
+```bash
+set -eo pipefail
+run_dir=$(mktemp -d)
+hadoop jar "${STREAMING_JAR:?Set STREAMING_JAR first}" \
+  -D mapreduce.framework.name=local -D fs.defaultFS=file:/// \
+  -D mapreduce.job.reduces=1 -input "$PWD/output/stream.csv" \
+  -output "$run_dir/results" -mapper "awk -f $PWD/mapper.awk" \
+  -reducer "awk -f $PWD/reducer.awk"
+awk '{sub(/[[:space:]]+$/,"");print}' "$run_dir"/results/part-* > "$run_dir/hadoop.csv"
+tail -n +2 output/hourly.csv | diff -u - "$run_dir/hadoop.csv"
+```
+
+An empty diff means the exports agree. These checks cover correctness on a single machine. They do not measure cluster performance.
